@@ -188,7 +188,7 @@ class NewsletterV2:
         self.researcher = Agent(
             name="Pesquisador de Mercado",
             role="Pesquisa dados e notícias em tempo real cobrindo Brasil, mercado global e cripto",
-            model=OpenRouter(id=self.model_id, api_key=self.api_key),
+            model=OpenRouter(id=self.model_id, api_key=self.api_key, max_tokens=8192),
             tools=[TavilyTools()],
             instructions=[
                 "Colete dados ATUAIS do mercado financeiro organizados em 3 BLOCOS:",
@@ -226,7 +226,7 @@ class NewsletterV2:
         self.analyst = Agent(
             name="Analista Editorial Tinoco.io",
             role="Analista editorial com tom direto, preciso e leve — Tinoco.io: Mercado sem ruído",
-            model=OpenRouter(id=self.model_id, api_key=self.api_key),
+            model=OpenRouter(id=self.model_id, api_key=self.api_key, max_tokens=8192),
             instructions=[
                 "Você é o editor da Tinoco.io. Sua marca: 'Mercado sem ruído'.",
                 "Seu tom: direto, inteligente, levemente irônico, sem hype.",
@@ -271,7 +271,7 @@ class NewsletterV2:
         self.copywriter = Agent(
             name="Estruturador JSON",
             role="Converte análise editorial em JSON puro com 20 campos obrigatórios",
-            model=OpenRouter(id=self.model_id, api_key=self.api_key),
+            model=OpenRouter(id=self.model_id, api_key=self.api_key, max_tokens=8192),
             instructions=[
                 "Transforme a análise em um objeto JSON com exatamente 20 chaves.",
                 "",
@@ -280,6 +280,14 @@ class NewsletterV2:
                 "- Todas as 20 chaves são OBRIGATÓRIAS.",
                 "- Se faltar info, use dados brutos ou escreva 'Em atualização'.",
                 "- Use HTML mínimo: apenas <b>, <a>, <ul><li> onde indicado.",
+                "",
+                "REGRAS DE TAMANHO (crítico — respeite rigorosamente):",
+                "- Campos narrativos (RESUMO_IBOV, CONTEUDO_ECONOMIA, MUNDO_RESUMO, CRIPTO_RESUMO, etc.): máximo 2 frases curtas.",
+                "- RESUMO_RAPIDO: máximo 3 bullets de 1 frase cada.",
+                "- NOTICIAS_IBOV: máximo 3 notícias, formato ultra-conciso. Use URLs curtas.",
+                "- Campos numéricos (DOLAR_VALOR, IBOV_VALOR, etc.): apenas o número, nada mais.",
+                "- O JSON COMPLETO deve caber em menos de 4000 caracteres.",
+                "- Se precisar cortar, corte texto — NUNCA omita uma chave.",
                 "",
                 "CHAVES (20):",
                 '- "SAUDACAO": string (1 frase)',
@@ -336,7 +344,8 @@ class NewsletterV2:
         3. Extração de { ... } mais externo
         4. Limpeza de caracteres de controle
         5. Correção de aspas curvas, trailing commas, BOM
-        6. Fallback: dict vazio + log de diagnóstico
+        6. Recuperação de JSON truncado (extrai campos completos)
+        7. Fallback: dict vazio + log de diagnóstico
         """
         text = raw.strip()
 
@@ -389,7 +398,42 @@ class NewsletterV2:
             except json.JSONDecodeError:
                 pass
 
-        # Estratégia 6: fallback
+        # Estratégia 6: recuperar JSON truncado
+        if first_brace != -1:
+            partial = text[first_brace:]
+            # Limpar caracteres problemáticos
+            partial = partial.replace("\u201c", '"').replace("\u201d", '"')
+            partial = partial.replace("\u2018", "'").replace("\u2019", "'")
+            partial = partial.replace("\ufeff", "")
+            partial = partial.replace("\n", " ").replace("\r", "").replace("\t", " ")
+            partial = re.sub(r"[\x00-\x1f\x7f]", "", partial)
+
+            # Encontrar a última chave-valor completa (padrão: "KEY": "value")
+            # Procurar última ocorrência de ", " seguido de aspas (separador entre campos)
+            last_complete = None
+            for m in re.finditer(r',\s*"[A-Z_]+":\s*"', partial):
+                last_complete = m.start()
+
+            if last_complete:
+                # Cortar no último separador e fechar a string + objeto
+                truncated = partial[:last_complete]
+                # Verificar se o último valor está aberto (string não fechada)
+                if truncated.count('"') % 2 != 0:
+                    truncated += '"'
+                truncated += "}"
+                # Remover trailing commas
+                truncated = re.sub(r",\s*}", "}", truncated)
+                try:
+                    recovered = json.loads(truncated)
+                    logger.warning(
+                        f"JSON truncado recuperado parcialmente: "
+                        f"{len(recovered)} de 20 campos extraídos."
+                    )
+                    return recovered
+                except json.JSONDecodeError:
+                    pass
+
+        # Estratégia 7: fallback vazio
         logger.error("Todas as estratégias de parse JSON falharam. Usando fallback vazio.")
         logger.error(f"Conteúdo bruto recebido (primeiros 2000 chars):\n{text[:2000]}")
         return {}
@@ -471,16 +515,32 @@ class NewsletterV2:
                 if json_attempt == 1:
                     prompt_json = (
                         "Gere o JSON da newsletter com TODAS as 20 chaves obrigatórias. "
-                        "Retorne APENAS o JSON puro, sem markdown.\n\n"
+                        "Retorne APENAS o JSON puro, sem markdown. "
+                        "Máximo 2 frases por campo narrativo. JSON total < 4000 chars.\n\n"
                         f"Análise:\n{analysis_content}\n\n"
                         f"Dados brutos de referência:\n{research_content}"
                     )
+                elif json_attempt == 2:
+                    prompt_json = (
+                        "ATENÇÃO: Sua resposta anterior foi TRUNCADA (JSON incompleto). "
+                        "Gere um JSON MAIS CURTO. Regras estritas:\n"
+                        "- Máximo 1 frase por campo narrativo.\n"
+                        "- NOTICIAS_IBOV: máximo 2 notícias, sem URLs longas.\n"
+                        "- O JSON COMPLETO deve ter menos de 3000 caracteres.\n"
+                        "- Comece com { e TERMINE com }.\n\n"
+                        "As 20 chaves: SAUDACAO, TEMPO_LEITURA, RESUMO_RAPIDO, "
+                        "RESUMO_IBOV, NOTICIAS_IBOV, DOLAR_VALOR, DOLAR_VARIACAO, DOLAR_CLASSE, "
+                        "IBOV_VALOR, IBOV_VARIACAO, IBOV_CLASSE, CONTEUDO_ECONOMIA, "
+                        "MUNDO_RESUMO, CRIPTO_RESUMO, CONTEUDO_IMOBILIARIO, BITE_SIZED, "
+                        "OPORTUNIDADES, O_QUE_ISSO_MUDA, CDI_VALOR, IPCA_VALOR\n\n"
+                        f"Dados:\n{analysis_content}"
+                    )
                 else:
                     prompt_json = (
-                        "ATENÇÃO: Sua resposta anterior NÃO foi um JSON válido. "
-                        "Responda com APENAS um objeto JSON, começando com { e terminando com }. "
-                        "Sem texto antes, sem texto depois, sem ```markdown```.\n\n"
-                        "As 20 chaves obrigatórias são: SAUDACAO, TEMPO_LEITURA, RESUMO_RAPIDO, "
+                        "EMERGÊNCIA: JSON foi truncado 2 vezes. Gere um JSON ULTRA-CURTO.\n"
+                        "Regras: máximo 15 palavras por campo. Sem URLs. Sem HTML.\n"
+                        "APENAS texto mínimo e números. JSON < 2000 caracteres.\n\n"
+                        "Chaves: SAUDACAO, TEMPO_LEITURA, RESUMO_RAPIDO, "
                         "RESUMO_IBOV, NOTICIAS_IBOV, DOLAR_VALOR, DOLAR_VARIACAO, DOLAR_CLASSE, "
                         "IBOV_VALOR, IBOV_VARIACAO, IBOV_CLASSE, CONTEUDO_ECONOMIA, "
                         "MUNDO_RESUMO, CRIPTO_RESUMO, CONTEUDO_IMOBILIARIO, BITE_SIZED, "

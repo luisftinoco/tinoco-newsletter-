@@ -1,0 +1,8 @@
+# Exemplos de crontab para servidor Linux (fuso America/Sao_Paulo).
+# Edite com: crontab -e
+#
+# Opção A — Execução direta com virtualenv Python e lock contra concorrência (flock):
+# 30 7 * * 1-5 CRON_TZ=America/Sao_Paulo /usr/bin/flock -n /tmp/tinoco-newsletter.lock /opt/tinoco-newsletter/venv/bin/python /opt/tinoco-newsletter/news_financeira/05.newsletter_v2.py --now >> /opt/tinoco-newsletter/news_financeira/logs/cron.log 2>&1
+#
+# Opção B — Execução via Docker Compose e lock contra concorrência (flock):
+# 30 7 * * 1-5 CRON_TZ=America/Sao_Paulo /usr/bin/flock -n /tmp/tinoco-newsletter.lock /usr/bin/docker compose -f /opt/tinoco-newsletter/news_financeira/docker-compose.yml run --rm newsletter >> /opt/tinoco-newsletter/news_financeira/logs/cron.log 2>&1

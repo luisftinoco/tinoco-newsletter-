@@ -1,0 +1,38 @@
+services:
+  web:
+    build: .
+    container_name: tinoco-web
+    env_file:
+      - .env
+    environment:
+      - TZ=America/Sao_Paulo
+      - LOG_DIR=/app/logs
+      - DB_PATH=/app/data/tinoco.db
+      - EDITIONS_DIR=/app/edicoes
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./edicoes:/app/edicoes
+      - ./data:/app/data
+      - ./logs:/app/logs
+    command: ["uvicorn", "server.app:app", "--host", "0.0.0.0", "--port", "8000"]
+    restart: unless-stopped
+
+  newsletter:
+    build: .
+    container_name: tinoco-newsletter
+    profiles: ["job"]
+    env_file:
+      - .env
+    environment:
+      - TZ=America/Sao_Paulo
+      - LOG_DIR=/app/logs
+      - DB_PATH=/app/data/tinoco.db
+      - EDITIONS_DIR=/app/edicoes
+    volumes:
+      - ./edicoes:/app/edicoes
+      - ./previews:/app/previews
+      - ./data:/app/data
+      - ./logs:/app/logs
+    command: ["python", "05.newsletter_v2.py", "--now"]
+    restart: "no"

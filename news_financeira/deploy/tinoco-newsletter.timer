@@ -1,0 +1,11 @@
+[Unit]
+Description=Agendamento diário da Newsletter Tinoco.io (seg-sex 07:30 BRT)
+
+[Timer]
+OnCalendar=Mon..Fri *-*-* 07:30:00 America/Sao_Paulo
+Persistent=true
+RandomizedDelaySec=60
+Unit=tinoco-newsletter.service
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,20 @@
+[Unit]
+Description=Tinoco.io — Newsletter Financeira Mercado sem Ruído (V3)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=tinoco
+Group=tinoco
+WorkingDirectory=/opt/tinoco-newsletter/news_financeira
+EnvironmentFile=/opt/tinoco-newsletter/news_financeira/.env
+Environment="PYTHONUNBUFFERED=1"
+Environment="TZ=America/Sao_Paulo"
+ExecStart=/opt/tinoco-newsletter/venv/bin/python /opt/tinoco-newsletter/news_financeira/05.newsletter_v2.py --now
+StandardOutput=journal
+StandardError=journal
+TimeoutStartSec=300
+
+[Install]
+WantedBy=multi-user.target

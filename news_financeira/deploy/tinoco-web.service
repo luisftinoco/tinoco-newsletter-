@@ -1,0 +1,21 @@
+[Unit]
+Description=Tinoco.io — Servidor Web FastAPI (Inscrições e Arquivo Web)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=tinoco
+Group=tinoco
+WorkingDirectory=/opt/tinoco-newsletter/news_financeira
+EnvironmentFile=/opt/tinoco-newsletter/news_financeira/.env
+Environment="PYTHONUNBUFFERED=1"
+Environment="TZ=America/Sao_Paulo"
+ExecStart=/opt/tinoco-newsletter/venv/bin/uvicorn server.app:app --host 127.0.0.1 --port 8000
+Restart=always
+RestartSec=5
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

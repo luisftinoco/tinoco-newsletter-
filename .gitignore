@@ -4,3 +4,8 @@ __pycache__/
 newsletter.log
 .sent_*
 .claude/
+previews/
+edicoes/
+logs/
+data/
+.pytest_cache/
